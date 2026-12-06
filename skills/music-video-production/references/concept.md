@@ -1,0 +1,5 @@
+# Concept and route
+
+- Reflect the concept back before changing it: the central relationship, the emotional movement, the images the director wants kept, and where their idea follows or departs from the song. For open plot points offer a few concrete options with a recommendation and let them choose. If they deliberately change the ending, explain the trade-off and keep their choice.
+- Visual concept: emotional arc, recurring motifs, colour and texture progression, a few signature moments. Ordinary details set up intimacy and later absence. A signature ornament (a mark, a light, an object) works harder as a story signal than as constant decoration. For digital themes, look for spatial and material metaphors before code rain and glowing walls.
+- Route: when the director suggests a tool, map it to the scenes it would serve instead of a yes or no on the whole route, and log the result. If one unified look across characters and world is the goal, try before settling: before settling for 2D cards in a 3D set, search for and test character tools (`3d-characters.md` has a tested chain and its limits).

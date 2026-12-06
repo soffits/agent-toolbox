@@ -1,0 +1,42 @@
+# Sign-ins in the shared browser
+
+Part of `desktop-browser`; read its SKILL.md first (`browser`, profiles, the user's control). This install's handoff places, secret store and examples: `local.md`.
+
+## Opening pages for a sign-in
+
+1. Work out how the credentials get there before calling it ready: the agent's own logins come from its password manager (`local.md`); the user's local passkeys, Touch ID, Windows Hello and USB keys stay on their own device.
+2. Getting past the first page doesn't mean the form works: check `document.elementFromPoint` at the first field's centre returns that field, since a challenge modal can sit over it.
+3. Check the tabs opened (`browser tabs`: titles and origins only). Keep one-time token URLs off printed command lines: read them from a 0600 scratch file and delete it afterwards.
+
+## Invitations and sign-up
+
+- Check the profile first. Read headings, labels and buttons and skip field values: invitation pages can contain tokens. Keep tokens out of notes and messages.
+- Wait for the real form or heading; a placeholder title or finished load can come before the client-side redirect.
+- Fill only known details, and ask for an unknown email instead of guessing the domain. Type with `fill` / `keyboard inserttext` (secrets: `fill-secret`) and check each value's length (`eval`), since some forms ignore a value set by script. Submit once, then read the result before any retry.
+- If a field stays empty after filling, or Continue does nothing, check `document.elementFromPoint(x, y)` at the field's centre before trying other input methods: an invisible CAPTCHA overlay (an iframe titled like "recaptcha challenge") eats the clicks and keys.
+- **Recording a site's login for a client of your own.** When a CLI must log in to a site the server can't pass, have the user record the flow on their own machine as a HAR from a fresh incognito window (Keep log and Disable cache on; log in, do the actions the CLI needs, reload once to catch token refresh, log out). Since Chrome 130 a HAR export drops Cookie/Set-Cookie/Authorization unless DevTools' own Settings (top-bar gear, not the Network panel's) → Preferences → Network → "Allow to generate HAR with sensitive data" is on, and the export is then "with sensitive data". They hand it over through the install's private file route (`local.md`), then store it in a private folder for that service and delete the handoff copy. How to read the HAR and turn it into a client: `reverse-engineering/references/har-to-api-client.md`. The HAR is needed once for the login, not for every call.
+- **A submit that seems to do nothing.** Many sites post the form with `fetch` and report errors through `alert()` followed by a reload, so the page just looks reset. Read the page's form handler (or the site's source when it's open source) to find the endpoint, then call it once from the page (`fetch(url, {method, body: new FormData(form)})`) and read the JSON reply. That shows the real error without guessing. Any call that can create an order or a payment waits for the user's go-ahead for that exact variant; send variants one at a time, never as a sweep.
+- A long `fetch` from the page can outlast the DevTools evaluate timeout: start it with its result stored on `window`, then poll that value in later calls.
+- If a page call times out, check the account's order or history page before sending it again: the server may have finished the request anyway.
+- Before skipping passkey setup, read the warning. If skipping would leave no way to sign back in after the session expires, cancel and leave setup open. Registering, admin activation, a lasting sign-in method, and access to connected services (mail, files, Git) are separate milestones; report each.
+
+## A login the site rejected
+
+A challenge that re-arms with no checkbox (Cloudflare "Just a moment" / Turnstile) won't pass from here, since the form also needs its pass token; after one real attempt, switch to a HAR or the site's session cookie from the user's device ("Recording a site's login" above), and say plainly that it can't be passed from here rather than that the agent won't touch it.
+
+Read the exact rejection page. Check the live binary, its startup arguments and `navigator.webdriver`: flags such as `--remote-debugging-port=0` (which a launcher opening a DevTools port uses) mark the browser as automated. Google lists automated browsers as one possible reason for rejected sign-ins ([help page](https://support.google.com/accounts/answer/7675428?hl=en)); call `webdriver: true` a likely cause until a login succeeds without it. After a browser change, test the login again before saying it's fixed.
+
+**Google ("This browser or app may not be secure").** Google refuses sign-ins from browsers it sees as automated, as an anti-abuse control on the account, so don't disguise the browser to get past it. Have the account holder sign in on their own device and hand over the session as a cookie export or a HAR ("Recording a site's login" above), then load the cookies with CDP `Network.setCookies` into a throwaway browser or a tab of the agent's profile. To move a signed-in session from one DevTools browser to another, `node <skill>/scripts/chromium_cookie_copy.mjs <srcPort> <dstPort> <targetId>` copies google.com, Google's country domains and youtube.com; a regex as a fourth argument replaces that filter. Never sign out in the source browser afterwards: the copied cookies share its session.
+
+## Handing a signed-in session to a CLI
+
+When a read-only CLI needs the user's account (to read an order history, say), use the cookies of a signed-in browser profile, so no password or TOTP seed is stored. Read the live debugging port from the data dir's `DevToolsActivePort` (first line), call `Storage.getCookies` on the browser websocket from `/json/version`, keep only the site's domain, check the site's signed-in markers are present (on Amazon, for example, `session-id` plus an `at-*` token), and write the tool's cookie file `0600` without printing any value. Then prove it with one real read (`local.md` names a working example). A plain fetch that gets HTTP 302 to the sign-in page usually means the request read the wrong config field or sent no cookies at all; check that before blaming the session.
+
+## Password managers, clipboard, one-time codes
+
+- A synced Bitwarden passkey can be offered by its browser extension ([docs](https://bitwarden.com/help/storing-passkeys/)); device-only and hardware passkeys can't reach a remote browser.
+- **The agent's own passkeys** need no extension and no human at a dialog: the browser's virtual authenticator holds them, kept in its Bitwarden vault by `scripts/passkey_vault.py` (its `--help`). Registering one: load a `PasskeyStore` authenticator in a script that keeps the DevTools connection open, press the site's "add passkey" button, then `save` it to the vault before the connection closes. Signing in: `scripts/passkey_click.py` (its `--help`; signCount goes to the current unix time because sites refuse a counter at or below the last one they saw, and a fixed bump was refused); fill the password first with `fill-secret` when the site asks for it before the passkey.
+- Signing a password manager into the server browser exposes the whole vault there; explain that and let the user choose, or look at the site's other sign-in options.
+- **One-time login codes and links.** Before the user generates one, ask them to reply only "done" and keep the code or link out of chat: a pasted link gets fetched for a chat preview, which spends the token. They may be unable to revoke an admin-issued code, so leave revoking out of it. If a code still lands in chat, say in one line that it should come through the install's file handoff place instead (`local.md`), and use that.
+- **Typing a code into a page.** Close every other tab on that site first, so the code lands in the live form. Prefer the site's segmented short-code form, since a plain long-code text input may not be detected. Afterwards check the value landed (length > 0, Submit enabled) before clicking Submit.
+- **A one-time login only a script needs** (a read-only API session, say): a login script with `getpass` and a plain prompt for the 2FA code, keeping only the resulting session. It needs a terminal the user can type into (a live view, if the install has one). Check the saved session file afterwards, and delete any screenshot showing their email or code.

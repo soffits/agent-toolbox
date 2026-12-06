@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PYTHON_DOTENV_DISABLED=1
+umask 077
+
+if [[ "${1:-}" == "--self-update" ]]; then
+  exec uv tool upgrade --no-config remove-ai-watermarks
+fi
+
+if ! command -v remove-ai-watermarks >/dev/null 2>&1; then
+  printf '%s\n' \
+    "raiw: remove-ai-watermarks is not installed (uv tool install remove-ai-watermarks)" >&2
+  exit 127
+fi
+
+has_arg() {
+  local wanted="$1"
+  shift
+  local arg
+  for arg in "$@"; do
+    [[ "$arg" == "$wanted" ]] && return 0
+  done
+  return 1
+}
+
+has_output() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      -o|--output|--output=*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+requires_output=false
+case "${1:-}" in
+  visible|erase|invisible|all)
+    requires_output=true
+    ;;
+  metadata)
+    if has_arg --remove "$@"; then
+      requires_output=true
+    fi
+    ;;
+  video)
+    case "${2:-}" in
+      visible|invisible|all)
+        requires_output=true
+        ;;
+      metadata)
+        if has_arg --remove "$@"; then
+          requires_output=true
+        fi
+        ;;
+    esac
+    ;;
+esac
+
+if [[ "$requires_output" == true ]] && ! has_output "$@"; then
+  printf '%s\n' \
+    "raiw: refusing a modifying command without an explicit -o/--output path" \
+    "Keep the source unchanged and write to a separate output file." >&2
+  exit 64
+fi
+
+exec remove-ai-watermarks "$@"

@@ -1,0 +1,8 @@
+{
+  "name": "agent-toolbox",
+  "description": "Skills for coding agents: remote machines, a shared desktop browser, browser extension and mod development, image and audio generation, reverse engineering, and more.",
+  "version": "0.1.0",
+  "author": { "name": "soffits", "url": "https://github.com/soffits" },
+  "repository": "https://github.com/soffits/agent-toolbox",
+  "license": "AGPL-3.0-or-later"
+}

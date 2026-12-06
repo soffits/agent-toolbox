@@ -1,0 +1,11 @@
+# Forgejo community CLI (`fj`)
+
+Version and schema facts below were checked 2026-12-06 (forgejo-cli v0.7.0 is its newest release; Forgejo 17 run fields); recheck when either moves.
+
+Use the installed community client for supported Forgejo operations; installation and account details belong in the install's notes (`local.md`). Identify it by upstream `forgejo-contrib/forgejo-cli`: Rasterstate also publishes a different CLI named `fj`, so the executable name alone does not identify the product.
+
+- Read the installed command's `--help` instead of copying `gh` syntax or old wiki examples. In community v0.7.0, use `fj version` (not `--version`), `fj auth add-token` (older docs call it `add-key`), and `fj -C <clone> pr view <number> body`.
+- For a self-hosted instance without a registered OAuth client, use `fj --host <host> auth add-token < <secure-token-file>`. Set a restrictive umask and keep tokens out of argv and output. Reuse an appropriate credential; a dedicated token for the agent's own account is stored and backed up like any other secret.
+- Include `read:user` when identity lookup is needed. A repository-specific token may permit private code access but disallow that scope; this is different from a repository-role denial. Verify both `fj --host <host> whoami` and a real private-repository read before reporting login complete. Do not change existing Git helpers or repository-scoped tokens just to configure the CLI.
+- For unsupported read operations, use the authenticated Forgejo REST API directly. Inspect a 403 body before diagnosing permissions: a host behind Cloudflare can return error 1010 for Python urllib's default user agent while `fj` works. A normal desktop `User-Agent` works for those API reads; do not rotate credentials or send private URLs through archive services.
+- Check the actual Forgejo response schema rather than copying GitHub filters. Forgejo 17 Actions runs use `commit_sha`, `index_in_repo`, `status`, and `created`; commit details nest the message under `commit.message`. Require those fields, deduplicate run IDs and reconcile `total_count` before claiming no run exists for a SHA. Missing `head_sha` values must not silently become a negative result.

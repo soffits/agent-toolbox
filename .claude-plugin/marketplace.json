@@ -1,0 +1,12 @@
+{
+  "name": "soffits-toolbox",
+  "description": "Agent skills by soffits",
+  "owner": { "name": "soffits", "url": "https://github.com/soffits" },
+  "plugins": [
+    {
+      "name": "agent-toolbox",
+      "source": "./",
+      "description": "Skills for coding agents: remote machines, a shared desktop browser, extension and mod development, image and audio generation, reverse engineering, and more."
+    }
+  ]
+}

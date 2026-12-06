@@ -1,0 +1,54 @@
+services:
+  mcp-proxy:
+    image: python:3.12-bookworm
+    working_dir: /workspace
+    environment:
+      MCP_PORT: "${MCP_PORT:-8788}"
+    volumes:
+      - type: bind
+        source: "${WORKSPACE_HOST_PATH:?Set WORKSPACE_HOST_PATH to the workspace directory to expose}"
+        target: /workspace
+    command: >
+      sh -lc '
+        apt-get update &&
+        apt-get install -y --no-install-recommends ca-certificates curl nodejs npm &&
+        rm -rf /var/lib/apt/lists/* &&
+        curl -LsSf https://astral.sh/uv/install.sh | sh &&
+        /root/.local/bin/uvx mcp-proxy --host 0.0.0.0 --port "$${MCP_PORT}" --
+          npx -y @wonderwhy-er/desktop-commander@latest --no-onboarding
+      '
+    expose:
+      - "${MCP_PORT:-8788}"
+
+  auth-proxy:
+    image: caddy:2-alpine
+    depends_on:
+      - mcp-proxy
+    environment:
+      BASIC_AUTH_USER: "${BASIC_AUTH_USER:?Set BASIC_AUTH_USER to a temporary username}"
+      BASIC_AUTH_PASSWORD: "${BASIC_AUTH_PASSWORD:?Set BASIC_AUTH_PASSWORD to a temporary password}"
+      AUTH_PORT: "${AUTH_PORT:-8790}"
+      MCP_PORT: "${MCP_PORT:-8788}"
+    command: >
+      sh -lc '
+        HASH="$$(caddy hash-password --plaintext "$${BASIC_AUTH_PASSWORD}")" &&
+        cat > /tmp/Caddyfile <<EOF
+        :$${AUTH_PORT} {
+          basic_auth {
+            $${BASIC_AUTH_USER} $${HASH}
+          }
+          reverse_proxy mcp-proxy:$${MCP_PORT}
+        }
+      EOF
+        caddy run --config /tmp/Caddyfile --adapter caddyfile
+      '
+    ports:
+      - "127.0.0.1:${AUTH_PORT:-8790}:${AUTH_PORT:-8790}"
+    expose:
+      - "${AUTH_PORT:-8790}"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    depends_on:
+      - auth-proxy
+    command: tunnel --no-autoupdate --url "http://auth-proxy:${AUTH_PORT:-8790}"
