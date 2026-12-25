@@ -9,7 +9,7 @@ A set of skills for coding agents, written in the [Agent Skills](https://agentsk
 | `browser-extension-development` | Building, testing and releasing WebExtensions |
 | `minecraft-mod-development`, `game-development` | Minecraft mods; Godot games with a headless simulation behind them |
 | `image-generation`, `audio-music`, `music-video-production`, `ai-watermark-removal` | Making and finishing media |
-| `reverse-engineering`, `linux-desktop-setup`, `apple-developer-signing`, `iphone-automation`, `android-automation`, `package-registry-submission`, `github-workflow`, `model-api-testing` | Developer chores |
+| `reverse-engineering`, `linux-desktop-setup`, `apple-developer-signing`, `phone-automation`, `package-registry-submission`, `github-workflow`, `model-api-testing` | Developer chores |
 | `literature-review`, `x-twitter`, `phishing-investigation` | Finding, reading and checking things online |
 
 The `compatibility` field in each `SKILL.md` says what that skill needs.
@@ -40,7 +40,7 @@ Anything specific to your setup (machines, accounts, house rules) can go in a `l
 ## Tests
 
 ```
-uv run --with pytest --with pyyaml pytest -q tests
+uv run --with pytest --with pyyaml pytest -q tests skills
 ```
 
 One test also needs Node.

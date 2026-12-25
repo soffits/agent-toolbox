@@ -2,7 +2,7 @@ import os
 import subprocess
 from pathlib import Path
 
-RAIW = Path(__file__).resolve().parents[1] / "skills" / "ai-watermark-removal" / "scripts" / "raiw"
+RAIW = Path(__file__).resolve().parents[1] / "scripts" / "raiw"
 
 
 def fake_bin(tmp_path):

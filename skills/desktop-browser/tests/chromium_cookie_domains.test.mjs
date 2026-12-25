@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { domainFilter } from "../skills/desktop-browser/scripts/chromium_cookie_domains.mjs";
+import { domainFilter } from "../scripts/chromium_cookie_domains.mjs";
 
 const wanted = domainFilter();
 

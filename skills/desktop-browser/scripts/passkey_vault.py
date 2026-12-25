@@ -11,7 +11,7 @@ Settings in the `[browser]` table of the toolbox config file ($AGENT_TOOLBOX_CON
 Nothing secret is printed.
 
 Library use, with `cdp(method, **params)` sending one DevTools command to a page and returning its result
-(passkey_click.py has one):
+(cdp_page.Page is one):
     store = PasskeyStore.from_config()
     store.save(cdp, authenticator_id)       # browser -> vault, after registering a passkey
     authenticator_id = store.load(cdp)      # a new authenticator holding every stored passkey

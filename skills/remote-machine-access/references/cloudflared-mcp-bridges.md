@@ -11,19 +11,19 @@ Point the tunnel at the auth proxy; the raw MCP port has no auth. Quick Tunnels 
 
 ## The tools
 
-| Tool | What it does | HTTP | Launcher (`templates/`) |
+| Tool | What it does | HTTP | `host_bridge.py` name |
 |---|---|---|---|
-| Desktop Commander (`@wonderwhy-er/desktop-commander`) | shell, files, processes | stdio only; wrap with `mcp-proxy` | `desktop_commander_host_bridge.py` |
-| Windows-MCP (`uvx windows-mcp`) | Windows UI: Click, Type, Snapshot, Screenshot, Shell, Registry, Process, Clipboard... | serves Streamable HTTP itself | `windows_mcp_host_bridge.py` |
-| mac-use (`npm install -g mac-use`) | macOS UI via accessibility tree: `list_apps`, `get_app_state`, `click`, `type_text`, `set_value`... | stdio only; wrap with `mcp-proxy` | `mac_computer_use_host_bridge.py` |
+| Desktop Commander (`@wonderwhy-er/desktop-commander`) | shell, files, processes | stdio only; wrap with `mcp-proxy` | `desktop-commander` |
+| Windows-MCP (`uvx windows-mcp`) | Windows UI: Click, Type, Snapshot, Screenshot, Shell, Registry, Process, Clipboard... | serves Streamable HTTP itself | `windows-mcp` |
+| mac-use (`npm install -g mac-use`) | macOS UI via accessibility tree: `list_apps`, `get_app_state`, `click`, `type_text`, `set_value`... | stdio only; wrap with `mcp-proxy` | `mac-use` |
 
-Each launcher uses only the Python standard library. It checks prerequisites (`--check`), makes a fresh Basic Auth password, starts the tool on loopback, then a loopback Basic Auth proxy and a Quick Tunnel, and prints a connection card. Ctrl+C stops everything. Flags: `<launcher> --help`.
+The launcher `templates/host_bridge.py <name>` is one file and uses only the Python standard library. It checks prerequisites (`--check`), makes a fresh Basic Auth password, starts the tool on loopback, then a loopback Basic Auth proxy and a Quick Tunnel, and prints a connection card. Ctrl+C stops everything. Flags: `host_bridge.py <name> --help`.
 
 ## Setup
 
 1. Reuse what's known (OS, shell, ports, workspace, tunnel type) and ask only what changes the next step: one-off Quick Tunnel or named tunnel with Access; main desktop or a VM/test account; which folder (Desktop Commander).
-2. Send the launcher file; have the user open a terminal in its folder, so the command needs no `cd`. Run `python .\<launcher>.py --check` (Windows) or `python3 <launcher>.py --check`. If something's missing, give only that install step.
-3. Start it (e.g. `python .\windows_mcp_host_bridge.py --strict-privacy`). The user sends back the card.
+2. Send the launcher file; have the user open a terminal in its folder, so the command needs no `cd`. Run `python .\host_bridge.py <name> --check` (Windows) or `python3 host_bridge.py <name> --check`. If something's missing, give only that install step.
+3. Start it (e.g. `python .\host_bridge.py windows-mcp --strict-privacy`). The user sends back the card.
 4. Check the MCP handshake by hand first (`initialize`, keep `Mcp-Session-Id`, `notifications/initialized`, `tools/list`). Then add the bridge to the agent's MCP client (its add-server command or config file; back the config up first) as a Streamable HTTP server at `https://<tunnel-host>/mcp` with the header `Authorization: Basic <base64 user:password>`; tools then appear in new sessions. Keep the password out of config files that outlive the session (use the client's secret store if it has one). Removing a tool-providing server can break running sessions, so take it out when none is running.
    For a named tunnel behind Access, send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers instead and skip the Basic Auth proxy.
 5. Read-only first: Desktop Commander `get_config` (text before the JSON; check `telemetryEnabled: false`), `pwd`, `whoami`, list the agreed folder. Windows-MCP: Snapshot or a reduced Screenshot. mac-use: `list_apps`, then `get_app_state` on a harmless app.

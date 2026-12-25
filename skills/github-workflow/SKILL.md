@@ -7,7 +7,7 @@ compatibility: "GitHub CLI (gh) signed in; fj (forgejo-cli) for Forgejo hosts; P
 
 # GitHub and Forgejo workflow
 
-Read `local.md` next to this file first when it exists: this install's accounts and identities, repos, and house rules for merging and CI. This skill holds what goes beyond a basic `gh` skill.
+Read `local.md` next to this file first when it exists: this install's accounts and identities, repos, and house rules for merging and CI. This skill holds what goes beyond the basics of the `gh` command line.
 
 ## Needs
 
@@ -31,6 +31,7 @@ Read `local.md` next to this file first when it exists: this install's accounts 
 - Outside repos get one PR at a time and only what the maintainer asked for or already takes. Read CONTRIBUTING first: some projects take no outside PRs and want ideas in Discussions or issues. Post the idea with the options and the reason, and wait for the maintainers' pick; a PR would only be closed.
 - Private-repo CI runs on a monthly allowance, and once it is gone every repo on the account stops getting CI until the reset. Test locally before pushing, batch commits, and never rerun a failed run before finding its cause (cancelled runs still bill).
 - A run whose jobs all end within seconds with no steps and no runner is usually a billing block, not a code failure (`--log-failed` says "log not found"); read the job's check-run annotations first to be sure. On a usage page only "Billed amount" is money; "Included usage" is gross usage the free quota covers. Both: `references/billing-and-diffs.md`.
+- GitHub blocks `pull_request_target` on public repositories unless an Actions policy allows it: the run ends `startup_failure` with no jobs, and the reason shows only on the run's web page. A fork that inherited such a workflow and doesn't need it gets `gh workflow disable` (the file stays, so upstream merges don't conflict); your own repo moves to `pull_request` unless the job needs a write token.
 - A PR stacked on another branch: a workflow limited to `main` never runs for it, so the checks list stays empty. After the lower PR is squash-merged the upper one shows CONFLICTING and needs its own commits cherry-picked onto fresh main.
 - Not looking like a bot: GitHub suspends accounts whose activity looks scripted (many repos fixed in parallel by agents, one comment posted several times in seconds), taking every repo, release and token with it, and appeals take days. On the agent's own account, and above all a person's: at most a couple of agents write to GitHub at once, bulk rounds across repos are staggered, a comment, PR or issue call is never retried in a loop (check whether it landed first), and only work that is theirs is pushed to a person's account. Commit often, push in batches: a branch goes up once when its PR is ready and again for review fixes; related small changes in one repo share one PR.
 

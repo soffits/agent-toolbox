@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pruneCache, recordContext } from "../skills/desktop-browser/scripts/chromium_profile_cache.mjs";
+import { pruneCache, recordContext } from "../scripts/chromium_profile_cache.mjs";
 
 test("pruneCache drops contexts that no longer exist", () => {
   const cache = { A: "Default", B: "Profile 1" };

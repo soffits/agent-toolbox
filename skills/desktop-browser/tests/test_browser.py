@@ -11,7 +11,7 @@ import time
 import pytest
 
 HERE = pathlib.Path(__file__).parent
-SCRIPTS = HERE.parents[0] / "skills" / "desktop-browser" / "scripts"
+SCRIPTS = HERE.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import browser  # noqa: E402

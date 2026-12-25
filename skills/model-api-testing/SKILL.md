@@ -22,7 +22,7 @@ This proves that a route and key work for each model. Judging how good a model i
 1. Read the provider entry and where the key came from without printing it; note whether existing entries already have keys.
 2. Probe the exact HTTPS host already tied to the provider, one tiny request per model:
    `python3 scripts/probe.py --base https://host/prefix/v1 --protocol openai|anthropic --model <id> [--model ...] --key-env VAR|--key-file FILE [--config <client config>]`
-   It prints a table of status, tokens and the reply or a sanitised error; success is an OK status and returned text. A model on the models list may still be unusable, so test each and report per model. `--config` prints the config's digest before and after, to show testing changed nothing.
+   It prints the protocol and base, then a table of status, tokens and the reply or a sanitised error (the key is masked in both); success is an OK status and returned text. A model on the models list may still be unusable, so test each and report per model. `--config` prints the config's digest before and after, to show testing changed nothing.
 3. If the client uses a different SDK and that matters, test through that client with a per-invocation override: the direct probe proves the endpoint, the client test proves the client's configuration.
 4. After a success, configure the client the task is for. Keep existing working keys; a different key or protocol gets its own provider entry. Do one test through the client before saying it works.
 

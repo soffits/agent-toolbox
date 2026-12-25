@@ -15,34 +15,13 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cdp_websocket import WebSocket  # noqa: E402
+from cdp_page import Page  # noqa: E402
 from passkey_vault import PasskeyStore, browser_settings  # noqa: E402
 
 CLICKABLE = "button,a,[role=button],input[type=submit]"
 SETTLE_SECONDS = 6
-
-
-class Page:
-
-    def __init__(self, ws: Any):
-        self.ws = ws
-        self.counter = 0
-
-    def __call__(self, method: str, **params: Any) -> dict[str, Any]:
-        self.counter += 1
-        self.ws.send({"id": self.counter, "method": method, "params": params})
-        while True:
-            message = self.ws.recv(timeout=30)
-            if message.get("id") == self.counter:
-                if "error" in message:
-                    raise RuntimeError(message["error"])
-                return message["result"]
-
-    def evaluate(self, js: str) -> Any:
-        return self("Runtime.evaluate", expression=js, returnByValue=True)["result"].get("value")
 
 
 def button_js(text: str) -> str:
@@ -70,13 +49,13 @@ def press(page: Page, store: PasskeyStore, text: str, settle: float = SETTLE_SEC
 def main(target: str, text: str) -> int:
     profile_dir = Path(os.path.expanduser(browser_settings().get("profile_dir", "~/.config/chromium")))
     port = (profile_dir / "DevToolsActivePort").read_text().split()[0]
-    ws = WebSocket(f"ws://127.0.0.1:{port}/devtools/page/{target}")
+    page = Page(port, target)
     try:
-        print(press(Page(ws), PasskeyStore.from_config(), text))
+        print(press(page, PasskeyStore.from_config(), text))
     except LookupError as exc:
         sys.exit(str(exc))
     finally:
-        ws.close()
+        page.close()
     return 0
 
 

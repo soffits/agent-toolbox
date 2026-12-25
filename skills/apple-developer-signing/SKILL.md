@@ -34,6 +34,7 @@ Read `local.md` next to this file first when it exists: this install's account r
 - A new or reinstalled Feather needs the shared PPQ suffix set before it signs anything (`references/feather.md`).
 - OTA installs open only in Safari over HTTPS. Close the server and tunnel and delete the folder once the install is confirmed, and schedule a one-time cleanup when you start them, in case the confirmation never comes.
 - Wildcard profiles carry only keychain groups and `get-task-allow`: no push, App Groups, iCloud, Sign in with Apple or associated domains. Fix per app only when something is missing (explicit bundle ID, `asc bundle-ids capabilities add`, its own profile), and say up front that push often still fails: the app's push server trusts only the official bundle ID and certificate.
+- Building and installing with Xcode on someone's Mac from a remote shell (SSH, a tunnel) fails at signing: the login keychain and the Xcode account live in their desktop session, which `launchctl asuser` does not reach. Build unsigned there and sign each device's copy with `rcodesign` from a `.p12` and the provisioning profile kept as files; Metal pipeline archives (`.mtl4a`) carry a Mach-O header but are data, so seal them as resources instead of signing them. Without those files, give them a script to run in their own Terminal. Chain build and install with `&&`, never `;`, since after a failed build `;` installs whatever old app is still on disk; and never pass `-allowProvisioningDeviceRegistration` from a remote run, since it registers devices on the developer account.
 - Feather adds sources one URL at a time (a multi-line paste fails): give each source URL in its own code block.
 
 ## When
@@ -42,5 +43,6 @@ Read `local.md` next to this file first when it exists: this install's account r
 - Before delivering to a device, adding a device or re-sending signing, read `references/delivery.md`.
 - Before answering a Feather question (PPQ, stuck on "Ready", server type, JIT, LiveContainer, sources), read `references/feather.md`.
 - Before making a pairing file for Husk or StikDebug, read `references/husk-pairing-file.md` (run `scripts/make-pairing-file.sh`).
-- Before a TestFlight or App Store upload, a beta review or an App Review reply, read `references/testflight-release.md`.
+- Before a TestFlight or App Store upload, a beta review or an App Review reply, or when a bug shows only in the TestFlight or device build, read `references/testflight-release.md`.
+- Before giving an app its own iCloud container (iCloud Documents or CloudKit), read `references/icloud-container.md`.
 - Before recommending an app or a source, read `references/recommending-apps.md`.

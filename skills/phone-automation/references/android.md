@@ -1,13 +1,4 @@
----
-name: android-automation
-description: "Use when driving a real Android phone (read the screen, tap, type, launch apps) from a computer or on the phone itself, or when choosing or explaining a phone-agent framework (Mobilerun/Droidrun, Open-AutoGLM, mobile-mcp, Operit, uiautomator2, Appium, Shizuku, adb input, AccessibilityService)."
-license: AGPL-3.0-or-later
-compatibility: "Reference only, no scripts. Computer routes need adb (platform-tools) and USB debugging or wireless debugging on the phone; on-device routes need an accessibility service, Shizuku or root."
----
-
 # Driving a real Android phone
-
-Read `local.md` next to this file first when it exists: this install's phones, how each is reached, and its rules for acting in apps.
 
 ## Needs
 
@@ -27,7 +18,7 @@ Reading the screen: the accessibility tree first (`uiautomator dump`, `UiAutomat
 
 Typing: `adb shell input text` for ASCII, spaces as `%s`. For Unicode use a helper keyboard that takes text by broadcast (ADB Keyboard, Portal's IME) and set the user's keyboard back afterwards, or a helper app that fills the clipboard, then `KEYCODE_PASTE`. With accessibility, `ACTION_SET_TEXT` on the focused node replaces the whole field with no keyboard, except in fields that ignore it (some WebViews, games).
 
-Default tool: `uiautomator2` to script, Mobilerun for an LLM agent, scrcpy to mirror.
+Default tool: `uiautomator2` to script, Mobilerun for an LLM agent, scrcpy to mirror; the others and how each works: `android-projects.md`.
 
 ## Watch out
 
@@ -40,8 +31,4 @@ Default tool: `uiautomator2` to script, Mobilerun for an LLM agent, scrcpy to mi
 - Lock screen: `KEYCODE_WAKEUP` plus a swipe works only with no PIN set. Typing the PIN works but means storing it. Accessibility can't see a locked keyguard.
 - Mobilerun sends telemetry by default: set `MOBILERUN_TELEMETRY_ENABLED=false` before running it.
 - Wireless serials (`ip:port`) change on reconnect: re-read `adb devices` before each `-s <serial>`.
-- A paired wireless-debugging host, a running Shizuku server, a granted accessibility service and a helper app's HTTP or WebSocket port each give full control of the phone and every app on it. Enabling one on someone's phone is that person's call. Keep ports on loopback or behind adb forwarding, turn wireless debugging off after use, read a helper app's permission list first (Portal asks for SMS, contacts and location; its reverse connection hands control to a cloud). Banking apps often refuse to run while an accessibility service or developer options are on.
-
-## When
-
-- Before choosing a framework, or explaining how one works, read `references/projects.md`.
+- A paired wireless-debugging host, a running Shizuku server, a granted accessibility service and a helper app's HTTP or WebSocket port each give full control of the phone. Keep ports on loopback or behind adb forwarding, turn wireless debugging off after use, read a helper app's permission list first (Portal asks for SMS, contacts and location; its reverse connection hands control to a cloud). Banking apps often refuse to run while an accessibility service or developer options are on.

@@ -4,7 +4,7 @@ import pathlib
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = pathlib.Path(__file__).resolve().parents[3]
 LINT = ROOT / "skills/github-workflow/scripts/workflow-budget-lint.py"
 
 GOOD = """\

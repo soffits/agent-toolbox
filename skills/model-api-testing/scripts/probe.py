@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Send one tiny request per model (and per reasoning level) to a chat endpoint and print a compact
-result table: model, effort, HTTP status, reasoning tokens, input/output tokens, and the reply text or a
-sanitised error. The key is read from an environment variable or a file, never from argv, and never printed.
+result table, headed by a line with the protocol and base URL, so a saved table keeps its route: model, effort,
+HTTP status, reasoning tokens, input/output tokens, and the reply text or a sanitised error. The key is read from
+an environment variable or a file, never from argv, and never printed: it is masked as <key> in a reply too.
 A redirect is not followed (the auth header would go to another host); it is reported instead.
 Requests carry a desktop-browser User-Agent because some gateways behind a bot filter reject urllib's default one;
 nothing else about the client is disguised.
@@ -56,7 +57,7 @@ def request(args, key: str, model: str, effort: str | None) -> urllib.request.Re
     return urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
 
 
-def summary(data: dict, protocol: str) -> tuple[str, str, str]:
+def summary(data: dict, protocol: str, key: str) -> tuple[str, str, str]:
     usage = data.get("usage") or {}
     if protocol == "openai":
         message = (data.get("choices") or [{}])[0].get("message") or {}
@@ -70,7 +71,7 @@ def summary(data: dict, protocol: str) -> tuple[str, str, str]:
         text = "".join(part.get("text", "") for part in data.get("content") or [] if part.get("type") == "text")
         reasoning = "yes" if any(part.get("type") == "thinking" for part in data.get("content") or []) else None
         tokens = f"{usage.get('input_tokens', '?')}/{usage.get('output_tokens', '?')}"
-    return text.strip().replace("\n", " ")[:60], "-" if reasoning is None else str(reasoning), tokens
+    return text.replace(key, "<key>").strip().replace("\n", " ")[:60], "-" if reasoning is None else str(reasoning), tokens
 
 
 def error_text(exc: urllib.error.HTTPError, key: str) -> str:
@@ -101,7 +102,7 @@ def probe(opener, args, key: str, model: str, effort: str | None) -> tuple[list[
             if not isinstance(data, dict):
                 return [model, effort or "-", status, "-", "-", "reply is not a JSON object"], False
             try:
-                text, reasoning, tokens = summary(data, args.protocol)
+                text, reasoning, tokens = summary(data, args.protocol, key)
             except (AttributeError, TypeError, IndexError):
                 return [model, effort or "-", status, "-", "-", "reply has an unexpected shape"], False
             return [model, effort or "-", status, reasoning, tokens, text], status == "200"
@@ -156,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             rows.append(row)
             ok = ok and success
     widths = [max(len(row[i]) for row in rows) for i in range(5)]
+    print(f"protocol {args.protocol}, base {args.base.replace(secret, '<key>')}")
     for row in rows:
         print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)) + "  " + row[5])
     if config:

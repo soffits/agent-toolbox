@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "desktop-browser" / "scripts"
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 FAKE_BW = '''#!{python}

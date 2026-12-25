@@ -42,12 +42,17 @@ Shell, file, GPU or GUI access to another machine, or letting a remote agent use
 - A Quick Tunnel has no auth of its own: short sessions behind Basic Auth only; anything reused or with host control goes through a named tunnel behind Cloudflare Access. EasyTier can print its network secret and its listeners have no auth.
 - A bad change on home network gear (an OpenWrt router) cuts the agent off: keep the rescue plan in the install's notes before touching it.
 - Don't add a new public service (relay, tunnel endpoint) to a server whose address already carries something the user depends on: if the new service gets that address blocked or flagged, the old one goes down with it.
+- Anything that takes more than a few seconds runs detached on the target: `tether spawn <target> [--log FILE] -- <command>` starts it in its own session and returns, and its log is read in later calls. A call that waits holds a channel of the target's shared `tether` connection, and a dropped link ends it. Never rely on `nohup` on a macOS target: its service has no console and `nohup` exits 127 without starting the command (`references/tailcat.md`, "Gotchas").
+
+## Flaky dials
+
+A `tether` call that ends with exit 255, `Connection timed out during banner exchange`, `Connection closed by UNKNOWN port 65535` or `Dial: context deadline exceeded` got no connection: the command never ran or lost its link, and the error says nothing about the command. The usual victim is the first call after a pause, when the target was idle and asleep or only awake in short windows. Rerun it a few seconds apart, up to three times, and run `tether ping <target>` before telling the user anything about the machine. `tether stop <target>` clears a stuck shared connection. Calls to one target share one connection, each call a channel on it, so a failed open hits only the call that tried it and a command that waits for minutes does not block the others. Causes and fixes on the target: the agent-tether guide's "Flaky dials" and `references/tailcat.md`, "Connection failures".
 
 ## When
 
 - Before setting up tailcat by hand, or when a connection fails (timeouts, zombie relay, forward mode for a shared service), read `references/tailcat.md`.
 - Before using EasyTier, read `references/easytier.md`; before running Tailscale from a container with its own tag, `references/tailscale.md`.
-- Before exposing one endpoint on someone's machine through a Cloudflare tunnel (MCP bridges), read `references/cloudflared-mcp-bridges.md`; its launchers are `templates/desktop_commander_host_bridge.py`, `templates/windows_mcp_host_bridge.py`, `templates/mac_computer_use_host_bridge.py` and the Docker variant `templates/docker-compose.quick-tunnel.yml`.
+- Before exposing one endpoint on someone's machine through a Cloudflare tunnel (MCP bridges), read `references/cloudflared-mcp-bridges.md`; its launcher is `templates/host_bridge.py`, with the Docker variant `templates/docker-compose.quick-tunnel.yml`.
 - Before setting up a machine's login, sudo without a typed password, or choosing which credential to ask for, read `references/logins.md`.
-- Before the user travels, read `references/travel.md`.
+- Before the user travels, or when installing on a host in a country that blocks common download sites, read `references/travel.md`.
 - When an IoT device will not answer across network segments, read `references/device-network-diagnosis.md`.

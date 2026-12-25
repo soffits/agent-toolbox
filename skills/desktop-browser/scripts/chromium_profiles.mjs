@@ -2,11 +2,14 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { pruneCache, recordContext } from "./chromium_profile_cache.mjs";
 
 const dir = process.env.CHROMIUM_PROFILE_DIR || join(homedir(), ".config/chromium");
 const launcher = JSON.parse(process.env.BROWSER_LAUNCHER || '["chromium"]');
+const NAVIGATE_WAIT_MS = 10000;
 const port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0].trim();
 const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
 const cacheDir = join("/tmp", `chromium-profiles-${userInfo().username}`);
@@ -43,24 +46,47 @@ function profileDirs() {
   try { return Object.keys(JSON.parse(readFileSync(join(dir, "Local State"), "utf8")).profile.info_cache); }
   catch { return ["Default"]; }
 }
+const absolute = (url) =>
+  url.startsWith("/") ? pathToFileURL(url).href
+    : URL.canParse(url) && !/^[^/:]+:\d/.test(url) ? url : `http://${url}`;
+
+async function navigate(targetId, sessionId, url, from) {
+  const deadline = Date.now() + NAVIGATE_WAIT_MS;
+  const answer = await Promise.race([send("Page.navigate", { url }, sessionId),
+    new Promise((ok) => setTimeout(ok, NAVIGATE_WAIT_MS).unref())]);
+  if (!answer || answer.errorText === "net::ERR_ABORTED") return;
+  while (Date.now() < deadline) {
+    const here = (await send("Target.getTargetInfo", { targetId })).targetInfo.url;
+    if (here && here !== from) return;
+    await sleep(50);
+  }
+}
+
 async function openInProfile(profile, url) {
-  const before = new Set((await pages()).map((t) => t.targetId));
-  execFileSync(launcher[0], [...launcher.slice(1), "--profile", profile, url], { stdio: "ignore" });
+  const marker = `data:,${randomUUID()}`;
+  execFileSync(launcher[0], [...launcher.slice(1), "--profile", profile, marker], { stdio: "ignore" });
   for (let i = 0; i < 50; i++) {
-    const fresh = (await pages()).find((t) => !before.has(t.targetId));
-    if (fresh) return fresh;
+    const own = (await pages()).find((t) => t.url === marker);
+    if (own) {
+      try {
+        const { sessionId } = await send("Target.attachToTarget", { targetId: own.targetId, flatten: true });
+        await navigate(own.targetId, sessionId, absolute(url), marker);
+        return { ...own, sessionId };
+      } catch (e) {
+        await send("Target.closeTarget", { targetId: own.targetId });
+        throw e;
+      }
+    }
     await sleep(200);
   }
   throw new Error(`${launcher.join(" ")} --profile "${profile}" opened no new tab`);
 }
 async function probe(profile) {
-  const t = await openInProfile(profile, "about:blank");
+  const t = await openInProfile(profile, "chrome://version/");
   try {
-    const { sessionId } = await send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
-    await send("Page.navigate", { url: "chrome://version/" }, sessionId);
     for (let i = 0; i < 40; i++) {
       const r = await send("Runtime.evaluate", {
-        expression: "document.querySelector('#profile_path')?.textContent || ''", returnByValue: true }, sessionId);
+        expression: "document.querySelector('#profile_path')?.textContent || ''", returnByValue: true }, t.sessionId);
       const path = r.result?.value;
       if (path) {
         recordContext(cache, t.browserContextId, path.split("/").pop());

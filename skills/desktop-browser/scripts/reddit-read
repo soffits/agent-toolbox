@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 
 import argparse
+import collections
+import contextlib
+import datetime
 import html
+import html.parser
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
-import shlex
-import shutil
-import signal
 import time
+import urllib.parse
 import urllib.request
 
-BROWSER = shlex.split(os.environ.get("REDDIT_READ_BROWSER", "")) or [sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "browser.py")]
-PROFILE_DIR = os.environ.get("CHROMIUM_PROFILE_DIR", os.path.expanduser("~/.config/chromium"))
+from browser import Browser, load_settings
+from cdp_page import Page
+
+BROWSER = [sys.executable, os.path.join(os.path.dirname(os.path.realpath(__file__)), "browser.py")]
 PAGE_TIMEOUT = 20.0
 ATTEMPTS = 3
 
@@ -45,9 +50,15 @@ class RedditError(RuntimeError):
     pass
 
 
+class Final(RedditError):
+    pass
+
+
+class RateLimited(Final):
+    pass
+
+
 def _browser(*args, timeout=90):
-    if not shutil.which(BROWSER[0]):
-        raise RedditError(f"browser CLI {BROWSER[0]!r} not found on PATH")
     try:
         p = subprocess.run(
             [*BROWSER, *args], capture_output=True, text=True, timeout=timeout
@@ -71,13 +82,18 @@ def _on_signal(signum, _frame):
 TAB_ID = re.compile(r"\b[0-9A-F]{32}\b")
 
 
+def _port():
+    port = Browser(load_settings()).live_port()
+    if not port:
+        raise RuntimeError("the browser's DevTools port is not answering")
+    return port
+
+
 def _cdp(path):
     try:
-        with open(os.path.join(PROFILE_DIR, "DevToolsActivePort")) as f:
-            port = f.readline().strip()
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{_port()}{path}", timeout=5) as r:
             return r.read().decode()
-    except (OSError, ValueError):
+    except (OSError, RuntimeError):
         return None
 
 
@@ -86,32 +102,17 @@ def _targets():
     if raw is None:
         return None
     try:
-        return {t["id"]: t.get("url", "") for t in json.loads(raw) if t.get("type") == "page"}
+        return {t["id"] for t in json.loads(raw) if t.get("type") == "page"}
     except (ValueError, KeyError, TypeError):
         return None
 
 
 def open_tab(url):
-    before = _targets() or {}
-    err = None
-    try:
-        out = _browser("new", url)
-    except RedditError as e:
-        out, err = "", e
+    out = _browser("new", url)
     ids = TAB_ID.findall(out)
-    if ids:
-        tab = ids[-1]
-        try:
-            _browser("tab", tab)
-        except RedditError:
-            close_tab(tab)
-            raise
-        return tab
-    after = _targets() or {}
-    for tid, u in after.items():
-        if tid not in before and "reddit.com" in u:
-            close_tab(tid)
-    raise err or RedditError(f"could not open a tab: browser new printed {out.strip()[:200]!r}")
+    if not ids:
+        raise RedditError(f"browser new printed no tab id: {out.strip()[:200]!r}")
+    return ids[-1]
 
 
 def close_tab(tab):
@@ -131,25 +132,42 @@ def close_tab(tab):
     print(f"reddit-read: could not close tab {tab}", file=sys.stderr)
 
 
-def eval_js(js):
-    out = _browser("eval", "--json", js)
-    payload = json.loads(out[out.index("{"):])
-    if payload.get("error"):
-        raise RedditError(f"eval error: {payload['error']}")
-    return payload["data"]["result"]
+@contextlib.contextmanager
+def own_page(url):
+    tab = open_tab(url)
+    page = None
+    try:
+        try:
+            page = Page(_port(), tab)
+            page("Emulation.setFocusEmulationEnabled", enabled=True)
+        except (OSError, RuntimeError) as e:
+            raise RedditError(f"cannot drive the tab: {e}")
+        yield page
+    finally:
+        if page:
+            page.close()
+        close_tab(tab)
 
 
-def _load_json(js):
-    val = eval_js(js)
+def eval_js(page, js):
+    try:
+        return page.evaluate(js)
+    except (OSError, RuntimeError) as e:
+        raise RedditError(f"eval error: {e}")
+
+
+def _load_json(page, js):
+    val = eval_js(page, js)
     return json.loads(val) if isinstance(val, str) else val
 
 
-def wait_ready(ready_js, url_must_contain=None):
+def wait_ready(page, ready_js):
     deadline = time.time() + PAGE_TIMEOUT
     state = None
     while time.time() < deadline:
         try:
             state = _load_json(
+                page,
                 "(function(){var t=document.body?document.body.innerText.slice(0,4000):'';"
                 "return JSON.stringify({ready:!!(" + ready_js + "),"
                 "url:location.href,title:document.title,text:t})})()"
@@ -164,39 +182,48 @@ def wait_ready(ready_js, url_must_contain=None):
             continue
         err = state.get("url", "") + " " + state.get("text", "")
         if "chrome-error://" in state.get("url", "") or "HTTP ERROR 429" in err or "Too Many Requests" in err:
-            raise RedditError(
-                "Reddit is rate limiting this IP (HTTP 429) — wait a few minutes and retry"
-            )
+            raise RateLimited("Reddit is rate limiting this IP (HTTP 429) — wait a few minutes and retry")
         if "HTTP ERROR 403" in err:
-            raise RedditError(f"Reddit answered 403 for {state.get('url')}")
-        if url_must_contain and url_must_contain not in state.get("url", ""):
-            raise RedditError(f"not a thread URL: {state.get('url')}")
+            raise Final(f"Reddit answered 403 for {state.get('url')}")
         low = (state.get("url", "") + " " + state.get("title", "") + " " + state.get("text", "")).lower()
         if any(m in low for m in BLOCK_MARKERS) or "/login" in state.get("url", ""):
             raise RedditError(f"blocked or gated: {state.get('url')} — {state.get('title')}")
         if any(m in low for m in GATED_MARKERS):
-            raise RedditError(
+            raise Final(
                 f"login or age gate (sub does not exist, is NSFW, or is quarantined): "
                 f"{state.get('url')}"
             )
         if any(m in low for m in MISSING_MARKERS):
-            raise RedditError(f"nothing there: {state.get('url')} — {state.get('title')}")
+            raise Final(f"nothing there: {state.get('url')} — {state.get('title')}")
         time.sleep(1.0)
     raise RedditError(f"page did not render in {PAGE_TIMEOUT:.0f}s: {state and state.get('url')}")
 
 
-def _crawl(url, ready_js, extract_js, list_key, want=0, url_must_contain=None,
-           max_steps=16, budget=35.0):
-    last = None
+def _retrying(read):
     for attempt in range(1, ATTEMPTS + 1):
-        tab = None
         try:
-            tab = open_tab(url)
-            state = wait_ready(ready_js, url_must_contain)
-            want = want or 1
+            return read()
+        except RateLimited:
+            if attempt == ATTEMPTS:
+                raise
+            _pause(None)
+            continue
+        except Final:
+            raise
+        except RedditError:
+            if attempt == ATTEMPTS:
+                raise
+        time.sleep(4 * attempt)
+
+
+def _crawl(url, ready_js, extract_js, list_key, want=0, max_steps=16, budget=35.0):
+    def read():
+        with own_page(url) as page:
+            state = wait_ready(page, ready_js)
+            target = want or 1
             merged, seen, stall, start = [], {}, 0, time.time()
             for step in range(max_steps):
-                data = _load_json(extract_js)
+                data = _load_json(page, extract_js)
                 fresh = 0
                 for it in data.get(list_key) or []:
                     key = it.get("permalink") or (
@@ -208,38 +235,27 @@ def _crawl(url, ready_js, extract_js, list_key, want=0, url_must_contain=None,
                     merged.append(it)
                     fresh += 1
                 stall = 0 if fresh else stall + 1
-                pos = eval_js(
+                pos = _load_json(
+                    page,
                     "JSON.stringify({y:Math.round(window.scrollY),v:window.innerHeight,"
-                    "h:Math.round(document.documentElement.scrollHeight)})"
+                    "h:Math.round(document.documentElement.scrollHeight)})",
                 )
-                pos = json.loads(pos)
                 at_bottom = pos["y"] + pos["v"] >= pos["h"] - 200
-                if len(merged) >= want and stall >= 1:
+                if len(merged) >= target and stall >= 1:
                     break
                 if at_bottom and stall >= 2:
                     break
                 if time.time() - start > budget:
                     break
-                eval_js("window.scrollBy(0, Math.round(window.innerHeight * 0.9)); 1")
+                eval_js(page, "window.scrollBy(0, Math.round(window.innerHeight * 0.9)); 1")
                 time.sleep(1.1)
             data[list_key] = merged
             data["url"] = state.get("url") or url
             if merged or data.get("title"):
                 return data
-            last = RedditError(f"page rendered but nothing matched on {url}")
-        except RedditError as e:
-            last = e
-        finally:
-            if tab:
-                close_tab(tab)
-        if isinstance(last, RedditError) and str(last).startswith(
-            ("nothing there", "login or age gate", "not a thread URL",
-             "Reddit is rate limiting", "Reddit answered 403")
-        ):
-            break
-        if attempt < ATTEMPTS:
-            time.sleep(4 * attempt)
-    raise last
+            raise RedditError(f"page rendered but nothing matched on {url}")
+
+    return _retrying(read)
 
 
 LISTING_JS = r"""(function(){
@@ -289,46 +305,6 @@ LISTING_JS = r"""(function(){
   return JSON.stringify({url: location.href, title: document.title, items: items});
 })()"""
 
-THREAD_JS = r"""(function(){
-  var p = document.querySelector('shreddit-post');
-  function intAttr(el, name) {
-    var v = el && el.getAttribute(name);
-    if (v === null || v === undefined || v === '') return null;
-    var n = parseInt(v, 10);
-    return isNaN(n) ? null : n;
-  }
-  var bodyEl = p && p.querySelector('[slot="text-body"] .md, [slot="text-body"]');
-  var comments = [];
-  var all = document.querySelectorAll('shreddit-comment');
-  for (var i = 0; i < all.length; i++) {
-    var c = all[i];
-    var b = c.querySelector('[slot="comment"] .md') || c.querySelector('[slot="comment"]');
-    comments.push({
-      depth: parseInt(c.getAttribute('depth') || '0', 10) || 0,
-      author: c.getAttribute('author') || '',
-      score: intAttr(c, 'score'),
-      created: (c.getAttribute('created') || c.getAttribute('created-timestamp') || '').slice(0, 10),
-      permalink: c.getAttribute('permalink') || '',
-      more_url: (function(a){return a ? a.getAttribute('href') : '';})(
-        c.querySelector('a[href*="force-legacy-sct"]')),
-      media: !!(b && b.querySelector('img, video, figure')),
-      body: b ? b.innerText.trim() : ''
-    });
-  }
-  return JSON.stringify({
-    url: location.href,
-    title: (p && p.getAttribute('post-title')) || document.title,
-    sub: (p && (p.getAttribute('subreddit-prefixed-name') || p.getAttribute('subreddit-name'))) || '',
-    author: (p && p.getAttribute('author')) || '',
-    created: p ? (p.getAttribute('created-timestamp') || '').slice(0, 10) : '',
-    score: intAttr(p, 'score'),
-    comments_count: intAttr(p, 'comment-count'),
-    ups_ratio: p ? p.getAttribute('upvote-ratio') : null,
-    body: bodyEl ? bodyEl.innerText.trim() : '',
-    comments: comments
-  });
-})()"""
-
 READY_LISTING = (
     "document.querySelectorAll('shreddit-post').length>0"
     "||document.querySelectorAll('[data-testid=\"search-post-unit\"]').length>0"
@@ -336,10 +312,14 @@ READY_LISTING = (
 READY_SEARCH = (
     READY_LISTING + "||document.querySelectorAll('search-telemetry-tracker[view-events]').length>0"
 )
-READY_THREAD = (
-    "document.querySelectorAll('shreddit-comment').length>0"
-    "||(document.querySelector('shreddit-post')&&document.querySelector('shreddit-post').getAttribute('comment-count')==='0')"
-)
+THREAD_HOST = "old.reddit.com"
+THREAD_URL = re.compile(r"/comments/(\w+)(?:/[^/?#]*(?:/(\w+))?)?")
+FETCH_JS = r"""(async(path) => {
+  const r = await fetch(path, {credentials: 'include', cache: 'no-store'});
+  const head = name => r.headers.get('x-ratelimit-' + name);
+  return JSON.stringify({status: r.status, left: head('remaining'), reset: head('reset'),
+                         data: r.ok ? await r.json() : null});
+})(%s)"""
 
 
 def resolve_thread(where):
@@ -356,8 +336,6 @@ def resolve_thread(where):
 
 
 def q(s):
-    import urllib.parse
-
     return urllib.parse.quote_plus(s)
 
 
@@ -391,32 +369,213 @@ def cmd_sub(a):
     return data
 
 
+quota_back_at = 0.0
+
+
+def _pause(reset):
+    seconds = int(float(reset or 180)) + 1
+    print(f"reddit-read: waiting {seconds}s for Reddit's rate limit", file=sys.stderr)
+    time.sleep(seconds)
+
+
+def _api(page, path):
+    global quota_back_at
+    if (wait := quota_back_at - time.time()) > 0:
+        _pause(wait)
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            answer = json.loads(eval_js(page, FETCH_JS % json.dumps(path)))
+        except RedditError as e:
+            answer, why = {}, str(e)
+        else:
+            why = f"Reddit answered {answer['status']} for {path.partition('?')[0]}"
+        status = answer.get("status")
+        if status == 200:
+            if answer["left"] is not None and float(answer["left"]) < 1:
+                quota_back_at = time.time() + float(answer["reset"] or 0)
+            return answer["data"]
+        if status == 404:
+            why = f"nothing there: {why}"
+        if status in (403, 404):
+            break
+        if attempt < ATTEMPTS:
+            if status == 429:
+                _pause(answer["reset"])
+            else:
+                time.sleep(4 * attempt)
+    raise Final(why)
+
+
+class _LegacyThing(html.parser.HTMLParser):
+    def __init__(self, markup):
+        super().__init__()
+        self.thing, self.score, self.time, self.hidden = {}, "", "", []
+        self.feed(markup)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = (attrs.get("class") or "").split()
+        if "thing" in classes and not self.thing:
+            self.thing = attrs
+        if tag == "time" and not self.time:
+            self.time = attrs.get("datetime") or ""
+        if "score" in classes and "unvoted" in classes and not self.score:
+            self.score = attrs.get("title") or ""
+        if ids := re.search(r"morechildren\(this, '[^']*', '[^']*', '([^']*)'", attrs.get("onclick") or ""):
+            self.hidden = ids[1].split(",")
+
+
+def _listed(thing, post):
+    data = thing["data"]
+    seen = _LegacyThing(data.get("content") or "")
+    if thing["kind"] == "more":
+        return {"kind": "more", "data": {"parent_id": data["parent"], "children": seen.hidden}}
+    name = data["id"]
+    return {"kind": thing["kind"], "data": {
+        "name": name,
+        "parent_id": data["parent"],
+        "author": seen.thing.get("data-author") or "[deleted]",
+        "body": data.get("contentText") or "",
+        "score": int(seen.score) if seen.score else None,
+        "created_utc": datetime.datetime.fromisoformat(seen.time).timestamp() if seen.time else None,
+        "permalink": seen.thing.get("data-permalink") or f"/comments/{post}/_/{name.partition('_')[2]}/",
+    }}
+
+
+def _comment(data, depth):
+    created = data.get("created_utc")
+    return {
+        "depth": depth,
+        "author": data.get("author") or "",
+        "score": None if data.get("score_hidden") else data.get("score"),
+        "created": time.strftime("%Y-%m-%dT%H:%M", time.gmtime(created)) if created else "",
+        "id": data["name"],
+        "parent": data["parent_id"],
+        "permalink": data.get("permalink") or "",
+        "body": (data.get("body") or "").strip(),
+    }
+
+
+def _in_tree_order(found):
+    below = collections.defaultdict(list)
+    for name, data in found.items():
+        below[data["parent_id"] if data["parent_id"] in found else ""].append(name)
+    ordered, stack = [], [(name, 0) for name in reversed(below[""])]
+    while stack:
+        name, depth = stack.pop()
+        ordered.append(_comment(found[name], depth))
+        stack += [(child, depth + 1) for child in reversed(below[name])]
+    return ordered
+
+
+def read_thread(page, post, comment="", params=None, limit=0):
+    params = params or {}
+    query = urllib.parse.urlencode({**params, "limit": 500, "raw_json": 1})
+    found, mores, followed, unproductive, listed = {}, collections.deque(), set(), set(), set()
+    wanted = collections.deque()
+
+    def take(things):
+        for thing in things:
+            data = thing["data"]
+            if thing["kind"] == "more":
+                mores.append(data)
+            elif thing["kind"] == "t1":
+                found.setdefault(data["name"], data)
+                if data.get("replies"):
+                    take(data["replies"]["data"]["children"])
+            else:
+                raise RedditError(f"a kind of thread node reddit-read does not know: {thing['kind']}")
+
+    def branch(node):
+        followed.add(node)
+        return _api(page, f"/comments/{post}/_/{node}.json?{query}")
+
+    first = branch(comment) if comment else _api(page, f"/comments/{post}.json?{query}")
+    head = first[0]["data"]["children"][0]["data"]
+    top = first[1]["data"]["children"]
+    whole = [t for t in top if t["kind"] == "t1"]
+    limited = bool(limit) and (len(whole) > limit or (len(whole) == limit and len(top) > limit))
+    take(whole[:limit] if limited else top)
+    while True:
+        if mores:
+            more = mores.popleft()
+            if more["children"]:
+                wanted.extend(more["children"])
+                continue
+            kind, _, node = more["parent_id"].partition("_")
+            if kind != "t1":
+                raise RedditError("Reddit cut the comment list without saying what is left out")
+            if node not in followed:
+                take(branch(node)[1]["data"]["children"])
+        elif wanted:
+            batch = {}
+            while wanted and len(batch) < 100:
+                node = wanted.popleft()
+                listed.add(node)
+                if f"t1_{node}" not in found and node not in unproductive:
+                    batch[node] = None
+            if not batch:
+                continue
+            ask = urllib.parse.urlencode({"api_type": "json", "raw_json": 1, "link_id": f"t3_{post}",
+                                          "sort": params.get("sort") or "confidence",
+                                          "children": ",".join(batch)})
+            answer = _api(page, f"/api/morechildren?{ask}")["json"]
+            if answer["errors"]:
+                raise RedditError(f"Reddit would not load more replies: {answer['errors']}")
+            before = len(found)
+            take([_listed(t, post) for t in answer["data"]["things"]])
+            if len(found) == before:
+                unproductive.update(batch)
+        else:
+            stray = sorted(n for n in listed - followed if f"t1_{n}" not in found)
+            if not stray:
+                break
+            take(branch(stray[0])[1]["data"]["children"])
+
+    comments = _in_tree_order(found)
+    header = head.get("num_comments")
+    complete = not (comment or limited)
+    return {
+        "url": "https://www.reddit.com" + head["permalink"] + (f"{comment}/" if comment else ""),
+        "title": head.get("title") or "",
+        "sub": head.get("subreddit_name_prefixed") or "",
+        "author": head.get("author") or "",
+        "created": time.strftime("%Y-%m-%d", time.gmtime(head["created_utc"])),
+        "score": head.get("score"),
+        "comments_count": header,
+        "ups_ratio": head.get("upvote_ratio"),
+        "body": (head.get("selftext") or "").strip(),
+        "comments": comments,
+        "branch": comment,
+        "limited": limit if limited else 0,
+        "missing": max(header - len(comments), 0) if complete and header is not None else 0,
+    }
+
+
+def _thread_ids(url):
+    return THREAD_URL.search(urllib.parse.urlsplit(url).path)
+
+
 def cmd_thread(a):
     url = resolve_thread(a.target)
-    if a.sort:
-        url += ("&" if "?" in url else "?") + f"sort={a.sort}"
-    data = _crawl(
-        url,
-        READY_THREAD,
-        THREAD_JS,
-        "comments",
-        want=0 if a.no_scroll else (a.limit or 40),
-        url_must_contain="/comments/",
-        max_steps=1 if a.no_scroll else 16,
-    )
-    if a.expand:
-        data = _expand_replies(data, a.expand)
-    if a.limit:
-        kept, seen, extra = [], 0, 0
-        for c in data["comments"]:
-            if c["depth"] == 0:
-                seen += 1
-            if seen <= a.limit or not kept:
-                kept.append(c)
-            else:
-                extra += 1
-        data["comments"], data["omitted"] = kept, extra
-    return data
+
+    def read():
+        address = url
+        if not _thread_ids(address):
+            with own_page(address) as page:
+                address = wait_ready(page, "document.querySelector('shreddit-post')")["url"]
+            if not _thread_ids(address):
+                raise Final(f"not a thread URL: {address}")
+        post, comment = _thread_ids(address).groups()
+        asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(address).query))
+        params = {k: asked[k] for k in ("sort", "context") if k in asked}
+        if a.sort:
+            params["sort"] = a.sort
+        with own_page(f"https://{THREAD_HOST}/comments/{post}?limit=1") as page:
+            wait_ready(page, "document.querySelector('#header')")
+            return read_thread(page, post, comment or "", params, a.limit)
+
+    return _retrying(read)
 
 
 RULES_JS = r"""(function(sub){
@@ -444,73 +603,58 @@ RULES_JS = r"""(function(sub){
 })(%s)"""
 
 
+def _fetched(url, ready_js, fetch_js, what):
+    def read():
+        with own_page(url) as page:
+            wait_ready(page, ready_js)
+            data = json.loads(eval_js(page, "(async()=>" + fetch_js + ")()"))
+            if data.get("error"):
+                raise RedditError(f"{what}: {data['error']}")
+            return data
+
+    return _retrying(read)
+
+
 def cmd_rules(a):
     name = a.name.strip().removeprefix("/").removeprefix("r/").strip("/")
     if not re.fullmatch(r"\w{2,21}", name):
         raise RedditError(f"not a subreddit name: {a.name!r}")
-    last = None
-    for attempt in range(1, ATTEMPTS + 1):
-        tab = None
-        try:
-            tab = open_tab(f"https://www.reddit.com/r/{name}/")
-            wait_ready("document.querySelector('shreddit-subreddit-header,shreddit-post')")
-            data = json.loads(eval_js("(async()=>" + RULES_JS % json.dumps(name) + ")()"))
-            if data.get("error"):
-                raise RedditError(f"r/{name}: {data['error']}")
-            for k in ("title", "public_description", "description", "submit_text"):
-                data[k] = html.unescape(data[k])
-            for r in data["rules"]:
-                for k in ("short_name", "description", "violation_reason"):
-                    r[k] = html.unescape(r[k])
-            return data
-        except RedditError as e:
-            last = e
-            if str(last).startswith(("nothing there", "login or age gate",
-                                     "Reddit is rate limiting", "Reddit answered 403")):
-                break
-        finally:
-            if tab:
-                close_tab(tab)
-        if attempt < ATTEMPTS:
-            time.sleep(4 * attempt)
-    raise last
-
-
-def _expand_replies(data, budget):
-    have = {c.get("permalink") for c in data["comments"] if c.get("permalink")}
-    done = 0
-    i = 0
-    while i < len(data["comments"]) and done < budget:
-        parent = data["comments"][i]
-        i += 1
-        if parent["depth"] > 0 or not parent.get("more_url"):
-            continue
-        done += 1
-        url = "https://www.reddit.com" + parent["more_url"]
-        try:
-            sub = _crawl(url, READY_THREAD, THREAD_JS, "comments", want=0,
-                         url_must_contain="/comment/", max_steps=3, budget=8.0)
-        except RedditError:
-            continue
-        kids = []
-        for c in sub.get("comments") or []:
-            key = c.get("permalink")
-            if key and key in have:
-                continue
-            if key:
-                have.add(key)
-            c = dict(c, depth=parent["depth"] + c["depth"])
-            c["more_url"] = ""
-            kids.append(c)
-        if not kids:
-            continue
-        end = i
-        while end < len(data["comments"]) and data["comments"][end]["depth"] > parent["depth"]:
-            end += 1
-        data["comments"][end:end] = kids
-        i = end + len(kids)
+    data = _fetched(f"https://www.reddit.com/r/{name}/",
+                    "document.querySelector('shreddit-subreddit-header,shreddit-post')",
+                    RULES_JS % json.dumps(name), f"r/{name}")
+    for k in ("title", "public_description", "description", "submit_text"):
+        data[k] = html.unescape(data[k])
+    for r in data["rules"]:
+        for k in ("short_name", "description", "violation_reason"):
+            r[k] = html.unescape(r[k])
     return data
 
+
+USER_JS = r"""(function(name, limit){
+  return fetch('/user/' + name + '/overview.json?sort=new&limit=' + limit, {credentials: 'include'}).then(function(r){
+    if (!r.ok) throw new Error('overview answered ' + r.status);
+    return r.json();
+  }).then(function(d){
+    return JSON.stringify({name: name, items: d.data.children.map(function(c){
+      var i = c.data;
+      return {kind: c.kind === 't3' ? 'post' : 'comment', id: i.name, sub: i.subreddit_name_prefixed || '',
+              title: i.title || i.link_title || '', body: i.selftext || i.body || '', score: i.score,
+              created: i.created_utc, permalink: 'https://www.reddit.com' + i.permalink};
+    })});
+  }).catch(function(e){ return JSON.stringify({error: String(e)}); });
+})(%s, %d)"""
+
+
+def cmd_user(a):
+    name = a.name.strip().removeprefix("/").removeprefix("u/").strip("/")
+    if not re.fullmatch(r"[\w-]{3,20}", name):
+        raise RedditError(f"not a user name: {a.name!r}")
+    data = _fetched(f"https://www.reddit.com/user/{name}/", "document.querySelector('shreddit-app')",
+                    USER_JS % (json.dumps(name), a.limit), f"u/{name}")
+    for item in data["items"]:
+        for k in ("title", "body"):
+            item[k] = html.unescape(item[k])
+    return data
 
 
 def fmt_num(n):
@@ -537,7 +681,7 @@ def print_listing(data, show_url=True):
 
 def print_thread(data, max_chars, show_url=True):
     head = f"{data['sub']} · {data['created']} · {fmt_num(data['score'])}↑"
-    if data.get("comments_count") is not None:
+    if data["comments_count"] is not None:
         head += f" · {data['comments_count']} comments"
     print(f"{data['title']}\n{head} · u/{data['author']}")
     if show_url:
@@ -551,25 +695,36 @@ def print_thread(data, max_chars, show_url=True):
         indent = "  " * c["depth"]
         who = "u/" + c["author"] if c["author"] else "?"
         print(f"{indent}[{fmt_num(c['score'])}] {who} · {c['created']}")
-        body = c["body"]
-        if not body:
-            if c.get("media"):
-                body = "(image or video, no text)"
-            elif c["author"] == "[deleted]" or not c["author"]:
-                body = "(deleted or removed)"
-            else:
-                body = "(no text loaded)"
-            if c.get("more_url"):
-                body += " — more replies under this comment are not loaded"
+        body = c["body"] or "(no text)"
         if max_chars and len(body) > max_chars:
             body = body[:max_chars].rstrip() + " …"
         for line in body.splitlines():
             print(f"{indent}  {line}")
         print()
-    total = len(data["comments"])
-    print(f"— {total} comments loaded, scores are Reddit's as of now")
-    if data.get("omitted"):
-        print(f"— {data['omitted']} not shown (--limit)")
+    print(f"— {counted(data)}")
+
+
+def counted(data):
+    loaded, header = len(data["comments"]), data["comments_count"]
+    said = f"{loaded} comments loaded"
+    if data["limited"]:
+        said += f", only the first {data['limited']} top-level ones and their replies (--limit); the post counts {header}"
+    elif data["branch"]:
+        said += ", one comment's branch"
+    elif data["missing"]:
+        said += (f", {data['missing']} fewer than the {header} the post counts: every branch was followed, "
+                 "so Reddit counts those but does not serve them (usually removed or filtered)")
+    return said + "; scores are Reddit's as of now"
+
+
+def print_user(data, show_url=True):
+    print(f"u/{data['name']}: {len(data['items'])} newest posts and comments")
+    for it in data["items"]:
+        day = time.strftime("%Y-%m-%d", time.gmtime(it["created"]))
+        text = " ".join((it["title"] if it["kind"] == "post" else it["body"]).split())
+        print(f"{fmt_num(it['score']):>5}↑ {day} {it['kind']:<7} {it['sub']}: {text[:160]}")
+        if show_url:
+            print(f"     {it['permalink']}")
 
 
 def print_rules(data):
@@ -614,20 +769,23 @@ def main(argv=None):
     r.add_argument("--limit", type=int, default=15)
     r.set_defaults(func=cmd_sub)
 
-    t = sub.add_parser("thread", help="a thread's post and comments with scores", parents=[common])
+    t = sub.add_parser("thread", help="a thread's post and every comment under it, with scores", parents=[common],
+                       description="Every comment at any depth, or one comment's branch for a comment link. Reddit "
+                       "allows about 100 requests in 10 minutes, so a thread with thousands of comments waits for that.")
     t.add_argument("target", help="URL, /r/sub/comments/id, or bare id")
     t.add_argument("--sort", default="", choices=["", "top", "new", "old", "controversial", "qa"])
     t.add_argument("--limit", type=int, default=0, help="max top-level comments (replies included)")
-    t.add_argument("--max-chars", type=int, default=1200, help="clip each comment body")
-    t.add_argument("--full", action="store_true", help="no comment clipping")
-    t.add_argument("--no-scroll", action="store_true", help="do not scroll for lazy comments")
-    t.add_argument("--expand", type=int, default=0, metavar="N",
-                   help="also fetch hidden replies under up to N top-level comments")
+    t.add_argument("--max-chars", type=int, default=0, help="clip each comment body (default: whole text)")
     t.set_defaults(func=cmd_thread)
 
     u = sub.add_parser("rules", help="a subreddit's rules and sidebar text", parents=[common])
     u.add_argument("name", help="subreddit, with or without r/")
     u.set_defaults(func=cmd_rules)
+
+    w = sub.add_parser("user", help="a user's newest posts and comments", parents=[common])
+    w.add_argument("name", help="user name, with or without u/")
+    w.add_argument("--limit", type=int, default=50)
+    w.set_defaults(func=cmd_user)
 
     a = ap.parse_args(argv)
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -646,8 +804,10 @@ def main(argv=None):
         print(json.dumps(data, ensure_ascii=False, indent=1))
     elif a.cmd == "rules":
         print_rules(data)
+    elif a.cmd == "user":
+        print_user(data, not a.no_url)
     elif a.cmd == "thread":
-        print_thread(data, 0 if a.full else a.max_chars, not a.no_url)
+        print_thread(data, a.max_chars, not a.no_url)
     else:
         print_listing(data, not a.no_url)
     return 0

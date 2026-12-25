@@ -54,6 +54,9 @@ Show options one per image at full size; stacked images are unreadable on a phon
 - **Thin or translucent signature elements vanish**: a faint glow or outline reads as haze and is dropped in the first second. Draw them bold, opaque and saturated in the sheet and every start frame (dark rim on bright backgrounds). If one disappears, trace it back through sheet → pair image → start frame before blaming the video model.
 - **Pale on pale melts**: a pale character on a pale background dissolves mid-motion. Darken the background behind the character or add a rim shadow.
 - Hands reaching toward the camera can come out mirrored, and hand-on-glass gets the depth wrong; keep hands away from the lens.
+- **Keep a short negative list per shot type**: name what you have seen go wrong or what the references would leak (a character sheet's grey backdrop and panel borders, a coat or bag worn in the reference but not wanted) and pair each entry with the positive it protects. Leave out things the references don't contain; naming them can put them in.
+- **Keep texture words off faces**: pores, subsurface scatter and film grain belong on fabric, night scenes and backgrounds. For a photoreal face ask for even soft light and a live highlight on the cheekbones; pore and grain words age a young character, and "glass skin" reads as plastic.
+- **Write an expression as a reaction to an event**: the cause (a sound, a touch, a line) comes first, then the brows, jaw and lips, where the eyes go, a breath or swallow, and the end state. "Sad" alone plays at full volume from frame one; "eyes wet, no tear falls" holds back.
 
 ## Keyframe in-betweening (only when a single start frame fails)
 

@@ -36,6 +36,7 @@ Read `local.md` next to this file first when it exists: this install's notes, to
 - On a validator problem leave hashes alone and skip the false-positive report.
 - For maintainer-suggested manifest edits, check suggested identifiers and publisher values against the real installer or its packaging config before applying them.
 - Show the account holder the exact reply text first unless they already approved it: it speaks as them.
+- npm trusted publishing: a new publisher entry shows "Pending validation" with a deadline about 48 hours out and turns **Expired** on the package's settings page if no CI publish uses it by then; it stays listed in `npm trust list`, and every publish through it fails with E404 on the PUT. Create or recreate it right before tagging, then tag at once (a validated entry no longer expires), and read the settings page before blaming the workflow, `id-token` or the npm version. The first CI publish also needs `repository.url` in `package.json` to match the publishing repo, or provenance fails with E422.
 - `gh` reads `GH_TOKEN` itself; PowerShell `Invoke-RestMethod`, Python and `curl` need GitHub's REST headers set explicitly, a fixed `User-Agent` included. Keep the token masked in logs.
 
 ## When

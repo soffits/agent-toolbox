@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "x-twitter" / "scripts" / "har_cookies.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "har_cookies.py"
 
 
 def write_har(path):

@@ -4,7 +4,7 @@ A pack of general skills for coding agents in the Agent Skills format. Skills he
 
 ## Layout
 
-- `skills/<name>/SKILL.md` with the spec's frontmatter and our license (`tests/test_skills.py`). Optional `scripts/`, `references/`, `templates/`, every file named from `SKILL.md` (`tests/test_skills.py`; Hermes hub installs copy nothing else). A skill is installed alone by some tools, so it never reads files outside its folder; shared code is copied, not imported across skills.
+- `skills/<name>/SKILL.md` with the spec's frontmatter and our license (`tests/test_skills.py`). Optional `scripts/`, `references/`, `templates/`, `tests/`, every file but the tests named from `SKILL.md` (`tests/test_skills.py`; Hermes hub installs copy nothing else). A skill is installed alone by some tools, so it never reads files outside its folder; shared code is copied, not imported across skills.
 - Scripts are stdlib-only where they can be. Settings come from the toolbox config file (`$AGENT_TOOLBOX_CONFIG`, else `~/.config/agent-toolbox/config.toml`), one table per skill; every key a script reads is named in its `--help` or the skill's docs (`tests/test_settings_documented.py`).
 - `.claude-plugin/` makes the repo one Claude Code plugin (all skills) listed in a one-plugin marketplace.
 
@@ -24,8 +24,8 @@ AGPL-3.0-or-later. The spec only asks for a `license` field, no harness's loader
 
 ## Releases
 
-Each release lands as one squashed commit. CI scans the tree with gitleaks; before a release also scan with a private term list kept outside the repo (`git ls-files | xargs grep -n -f <patterns>`) and read the diff for anything about one person or machine.
+This repository is written by a release from the maintainer's working repo, one squashed commit each; CI scans the tree with gitleaks. A pull request is welcome here: it is merged there, with its author named, and comes back with the next release.
 
 ## Tests
 
-`uv run --with pytest --with pyyaml pytest -q tests` (node is needed for one test); CI (`.github/workflows/ci.yml`) runs the same plus gitleaks on push and PR to main.
+`uv run --with pytest --with pyyaml pytest -q tests skills` (node is needed for one test); CI (`.github/workflows/ci.yml`) runs the same plus gitleaks on push and PR to main.

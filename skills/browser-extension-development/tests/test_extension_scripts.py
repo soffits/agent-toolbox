@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 
-SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills/browser-extension-development/scripts"
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "scripts"
 ENV = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_CONFIG_NOSYSTEM": "1",
        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
@@ -92,6 +92,30 @@ def test_verify_release_zip_checks_the_version(tmp_path):
     assert out.returncode == 1 and "final version still has version_name" in out.stdout
     out = verify(tmp_path, final, "--version", "0.4.0-beta.1")
     assert "expected '0.4.0'" in out.stdout and "expected '0.4.0 beta 1'" in out.stdout
+
+
+def test_verify_release_zip_checks_the_manifest_version_only_when_asked(tmp_path):
+    v3 = write_zip(tmp_path / "v3.zip", {"manifest.json": json.dumps(MANIFEST)})
+    assert verify(tmp_path, v3, "--manifest-version", 3).returncode == 0
+    assert verify(tmp_path, v3).returncode == 0
+    out = verify(tmp_path, v3, "--manifest-version", 2)
+    assert out.returncode == 1 and "manifest_version is 3, expected 2" in out.stdout
+    v2 = write_zip(tmp_path / "v2.zip", {"manifest.json": json.dumps({**MANIFEST, "manifest_version": 2})})
+    out = verify(tmp_path, v2, "--manifest-version", 3)
+    assert out.returncode == 1 and "manifest_version is 2, expected 3" in out.stdout
+    absent = write_zip(tmp_path / "absent.zip", {"manifest.json": json.dumps({"name": "Demo"})})
+    out = verify(tmp_path, absent, "--manifest-version", 3)
+    assert out.returncode == 1 and "manifest_version is None, expected 3" in out.stdout
+    assert "--manifest-version" in verify(tmp_path, "--help").stdout
+
+
+def test_verify_release_zip_skips_the_manifest_version_of_a_manifest_it_cannot_read(tmp_path):
+    bad = write_zip(tmp_path / "bad.zip", {"manifest.json": "{not json"})
+    out = verify(tmp_path, bad, "--manifest-version", 3)
+    assert out.returncode == 1 and "manifest.json is not valid JSON" in out.stdout and "expected 3" not in out.stdout
+    nested = write_zip(tmp_path / "nested.zip", {"chrome/manifest.json": json.dumps(MANIFEST)})
+    out = verify(tmp_path, nested, "--manifest-version", 3)
+    assert "not at the zip root" in out.stdout and "expected 3" not in out.stdout
 
 
 def test_verify_release_zip_diffs_permissions(tmp_path):

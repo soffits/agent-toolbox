@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "skills" / "model-api-testing" / "scripts" / "probe.py"
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "probe.py"
 KEY = "probe-test-key"
 
 
@@ -34,6 +34,8 @@ class FakeProvider(http.server.BaseHTTPRequestHandler):
             return
         if body["model"] == "listy":
             self.reply(200, ["ok"])
+        elif body["model"] == "echo":
+            self.reply(200, {"choices": [{"message": {"content": f"your key is {KEY}"}}], "usage": {}})
         elif body["model"] == "missing":
             self.reply(404, {"error": {"message": f"model not found for key {KEY}"}})
         elif self.path.endswith("/messages"):
@@ -89,6 +91,22 @@ def test_openai_table_reasoning_levels_and_config_digest(tmp_path, base):
     assert "unchanged" in lines[-1] and lines[0].startswith("config sha256 before")
     high, low = [line.split() for line in lines if line.startswith("m1")]
     assert high[:4] == ["m1", "high", "200", "12"] and low[:4] == ["m1", "max", "200", "0"]
+    assert KEY not in out.stdout + out.stderr
+
+
+def test_the_table_is_headed_by_the_protocol_and_base(tmp_path, base):
+    for protocol in ("openai", "anthropic"):
+        out = probe(tmp_path, "--base", base, "--protocol", protocol, "--model", "m1")
+        lines = out.stdout.splitlines()
+        assert lines[0] == f"protocol {protocol}, base {base}" and lines[1].startswith("model")
+
+
+def test_the_key_is_masked_in_a_reply_and_in_a_base_that_holds_it(tmp_path, base):
+    out = probe(tmp_path, "--base", base, "--protocol", "openai", "--model", "echo")
+    assert out.returncode == 0 and "your key is <key>" in out.stdout
+    assert KEY not in out.stdout + out.stderr
+    out = probe(tmp_path, "--base", f"{base}/{KEY}", "--protocol", "openai", "--model", "m1")
+    assert out.returncode == 0 and "/prefix/v1/<key>" in out.stdout.splitlines()[0]
     assert KEY not in out.stdout + out.stderr
 
 

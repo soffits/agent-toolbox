@@ -2,7 +2,7 @@
 """Check a release zip of a browser extension before it is handed over or uploaded.
 
 Usage:
-  python3 verify-release-zip.py ZIP [--version X.Y.Z[-beta.N]] [--previous OLD.zip]
+  python3 verify-release-zip.py ZIP [--version X.Y.Z[-beta.N]] [--manifest-version N] [--previous OLD.zip]
 
 Prints the manifest's name, version, version_name and manifest_version, then every
 problem found:
@@ -10,6 +10,8 @@ problem found:
   - with --version: the manifest `version` differs from X.Y.Z; for a pre-release
     (X.Y.Z-beta.N) `version_name` must be "X.Y.Z beta N"; a final version has no
     `version_name` or one equal to X.Y.Z (what release-prerelease.sh writes);
+  - with --manifest-version: the manifest `manifest_version` differs from N (a Chrome zip
+    takes 3);
   - source maps (*.map) and env or secret files (.env*, *.pem, *.key, *.p8, *.p12,
     *.pfx, *.jks, *.keystore, .npmrc, id_rsa and friends);
   - strings shaped like real keys (OpenAI/Anthropic sk-, AWS AKIA, GitHub ghp_ and
@@ -80,6 +82,11 @@ def version_problems(manifest: dict, expected: str) -> list[str]:
     return found
 
 
+def manifest_version_problems(manifest: dict, expected: int) -> list[str]:
+    found = manifest.get("manifest_version")
+    return [] if found == expected else [f"manifest_version is {found!r}, expected {expected}"]
+
+
 def file_problems(names: list[str]) -> list[str]:
     found = []
     for name in names:
@@ -145,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("zip", type=pathlib.Path)
     parser.add_argument("--version", help="the release version, e.g. 0.3.0 or 0.3.0-beta.2")
+    parser.add_argument("--manifest-version", type=int, help="the manifest format the store takes, e.g. 3 for Chrome")
     parser.add_argument("--previous", type=pathlib.Path, help="the zip the store last saw, for a permission diff")
     args = parser.parse_args(argv)
     try:
@@ -176,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{key}: {manifest.get(key, '-')}")
         if args.version and not missing and not manifest_problem:
             problems += version_problems(manifest, args.version)
+        if args.manifest_version is not None and not missing and not manifest_problem:
+            problems += manifest_version_problems(manifest, args.manifest_version)
         problems += file_problems(names)
         problems += key_hits(zf, names)
 

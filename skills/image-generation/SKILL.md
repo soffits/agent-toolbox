@@ -23,7 +23,7 @@ When someone asks for an image, deliver the image.
 2. Pick the route. A new tested route may replace the script's default (note the old value, tell the user afterwards); ask first only for a paid provider or plan.
 3. Test only a new or changed route, with one low-quality square image and no text. A model ID works once an image file comes out and opens.
 4. Write the prompt: composition and how it reads as a thumbnail, the look in words (no living artists' names), few concrete negatives, quality to match how polished it must be.
-5. Check the file, then the picture. `scripts/inspect_png.py <file>` gives a PNG's real size (providers ignore `size`; JPEG or WebP can come back). Then look at it with an image viewer for prompt match, apparent age, thumbnail readability, stray text or watermarks, extra limbs, hands, eyes, jewellery. Regenerate when a flaw ruins it for its use.
+5. Check the file, then the picture. `scripts/inspect_image.py <file>` gives the real format and size of a PNG, JPEG or WebP (providers ignore `size` and may return JPEG or WebP). Then look at it with an image viewer for prompt match, apparent age, thumbnail readability, stray text or watermarks, extra limbs, hands, eyes, jewellery. Regenerate when a flaw ruins it for its use.
 6. Send it as a native attachment with a short note; for a requested surprise, only the image.
 
 ## Watch out

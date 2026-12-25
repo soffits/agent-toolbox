@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "skills" / "ai-watermark-removal" / "scripts" / "naturalize.py"
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "naturalize.py"
 SOURCE = "Ship version 2.4 to https://example.org/docs before Friday, then tell the team it went out today.\n"
 
 

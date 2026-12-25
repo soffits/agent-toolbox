@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills/apple-developer-signing/scripts"
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "scripts"
 
 
 def run(tmp_path, script, *args, cwd=None):
@@ -151,7 +151,7 @@ def test_make_p12_refused_run_leaves_outputs_untouched(tmp_path):
     out = run(tmp_path, "make-p12.sh", "other.cer", "--force")
     assert out.returncode == 1 and "does not match" in out.stderr
     assert {n: hashlib.sha256((tmp_path / n).read_bytes()).hexdigest() for n in names} == before
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["dev.cer", "dev.key", "dev.p12", "dev.pem",
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["dev.cer", "dev.key", "dev.p12", "dev.pem",
                                                           "other.cer", "other.key", "p12-password.txt"]
 
 

@@ -1,13 +1,4 @@
----
-name: iphone-automation
-description: "Use when driving a real iPhone (tap, type, read the screen) or explaining how WebDriverAgent, XCTest or a tool like Poki does it."
-license: AGPL-3.0-or-later
-compatibility: "Reference only, no scripts. Every route needs a paired physical iPhone with Developer Mode on. Computer routes need a Mac with Xcode, or any OS with idevice, pymobiledevice3 or go-ios."
----
-
 # Driving a real iPhone
-
-Read `local.md` next to this file first when it exists: this install's phones, the computers they are paired with, where pairing files are kept. Android: `android-automation`.
 
 ## Needs
 
@@ -33,7 +24,7 @@ From a computer, start with A: it is the most widely used. Without a computer, C
 
 ## Watch out
 
-- A pairing file, an open automation session and a WDA reachable on the network each give full control of every app (messages, payments, deletion). Treat them like passwords, keep WDA on `127.0.0.1` (it listens everywhere unless `USE_IP` says otherwise), and read what a third-party tool does with them first.
+- A pairing file, an open automation session and a WDA reachable on the network each give full control of the phone. Treat them like passwords, keep WDA on `127.0.0.1` (it listens everywhere unless `USE_IP` says otherwise), and read what a third-party tool does with them first.
 - A locked phone blocks reads and input, and waking the screen does not unlock it. Tools that store the passcode and tap it in from the SpringBoard keypad (pinky, Poki's AutoUnlock) work, but say so when someone turns that on.
 - Accessibility snapshots hang without end when the front app's main thread is busy, and XCTest has no deadline of its own. Run each request on its own thread with a timeout and stop asking that pid until it answers. With WDA, set `waitForIdleTimeout` and `animationCoolOffTimeout` to 0 for reads, cap `snapshotMaxDepth` and `snapshotMaxChildren`, never resend `/source` after a timeout (it queues behind the first), and don't `POST /session` while WDA is busy.
 - Input is fire-and-forget on route B: the phone may drop reports without an error, so read the screen again before saying it worked.
@@ -41,9 +32,3 @@ From a computer, start with A: it is the most widely used. Without a computer, C
 - Coordinates: WDA uses points, HID `0..65535`, screenshots pixels. On foldable or split-screen devices events carry a display id, and the inner screen is not display 0.
 - A VPN showing "Connected" proves nothing about the 10.7.0.1 loopback. Test a TCP connect to `10.7.0.1:62078` or to the RemotePairing port.
 - The XCTest selectors are private and undocumented: check each signature at runtime and fail cleanly when one is missing. In Rust on idevice, pin one rustls crypto provider before connecting; a second crate installing `ring` breaks lockdown TLS with "device socket io failed".
-
-## When
-
-- Before pairing, mounting the DDI, or reaching the phone's own services from an app (trust records, transport, per-iOS DDI methods, the loopback and the VPN apps that provide it, free-account signing), read `references/pairing-and-loopback.md`.
-- Before building or debugging a route (WDA holders, CoreDevice services, the in-process session), read `references/routes.md`.
-- To see how a working tool is built (Poki: file by file, pinned to a commit, with its measurements), read `references/poki.md`.
